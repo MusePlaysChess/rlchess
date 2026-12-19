@@ -1,0 +1,1 @@
+games 2560 W1114 D361 L1085 score 50.6% elo +3.9 95%CI [-8.5,+16.4] LLR 0.18 (bounds -2.94..2.94) crashes 0
