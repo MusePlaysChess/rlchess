@@ -32,10 +32,9 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"runtime"
 	"sync"
 	"time"
-
-	dt "github.com/tissatussa/dragontoothmg"
 )
 
 type Features struct {
@@ -160,14 +159,14 @@ func ladderCheck() {
 		panic(err)
 	}
 	fens := []string{
-		dt.Startpos,
+		Startpos,
 		"r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
 		"8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
 		"rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
 	}
 	// Current stack = bits 1+2+4+8+16+32+128 = 191 (no aspiration/RFP).
 	for _, fen := range fens {
-		board := dt.ParseFen(fen)
+		board := ParseFen(fen)
 		s1 := NewSearcher()
 		_, sc1 := rootSearch(s1, &board, base, 6, math.Inf(-1), math.Inf(1), 0)
 		explicit := base.clone()
@@ -183,7 +182,7 @@ func ladderCheck() {
 		fmt.Printf("%s legacy vs mask191 depth6 score %.2f/%.2f nodes %d/%d  %s\n",
 			status, sc1, sc2, s1.nodes, s2.nodes, fen)
 	}
-	board := dt.ParseFen(fens[1])
+	board := ParseFen(fens[1])
 	for step := 0; step <= 9; step++ {
 		mask := (1 << step) - 1
 		n := base.clone()
@@ -216,10 +215,11 @@ func shardGames(maskNew, maskPrev int, seed int64, games int) {
 	}
 	newNet, prevNet := mk(maskNew), mk(maskPrev)
 	w, d, l := 0, 0, 0
-	for batch := 0; batch*8 < games; batch++ {
-		results := make(chan float64, 8)
+	workers := runtime.NumCPU()
+	for batch := 0; batch*workers < games; batch++ {
+		results := make(chan float64, workers)
 		var wg sync.WaitGroup
-		for g := 0; g < 8; g++ {
+		for g := 0; g < workers; g++ {
 			wg.Add(1)
 			go func(g int) {
 				defer wg.Done()
@@ -229,7 +229,7 @@ func shardGames(maskNew, maskPrev int, seed int64, games int) {
 						results <- 0.5
 					}
 				}()
-				rng := rand.New(rand.NewSource(seed + int64((batch*8+g)/2)))
+				rng := rand.New(rand.NewSource(seed + int64((batch*workers+g)/2)))
 				results <- playTimedGameAsp(newNet, prevNet, g%2 == 0, rng)
 			}(g)
 		}
