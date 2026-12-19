@@ -94,12 +94,33 @@ func evalSide(b *dt.Board, w *Weights) float64 {
 
 var pieceValue = [7]float64{0, 100, 320, 330, 500, 950, 20000}
 
+func isEnPassant(b *dt.Board, m dt.Move) bool {
+	from := uint64(1) << m.From()
+	to := uint64(1) << m.To()
+	own, opp := b.White, b.Black
+	if !b.Wtomove {
+		own, opp = b.Black, b.White
+	}
+	if own.Pawns&from == 0 {
+		return false
+	}
+	occupied := opp.Pawns | opp.Knights | opp.Bishops | opp.Rooks | opp.Queens | opp.Kings |
+		own.Pawns | own.Knights | own.Bishops | own.Rooks | own.Queens | own.Kings
+	if occupied&to != 0 {
+		return false
+	}
+	return m.From()%8 != m.To()%8 // diagonal pawn move to empty square
+}
+
 func moveScore(b *dt.Board, m dt.Move) float64 {
 	// MVV-LVA-ish ordering using victim value on the destination.
 	to := uint64(1) << m.To()
 	opp := b.Black
 	if !b.Wtomove {
 		opp = b.White
+	}
+	if isEnPassant(b, m) {
+		return pieceValue[1] * 10
 	}
 	boards := [6]uint64{opp.Pawns, opp.Knights, opp.Bishops, opp.Rooks, opp.Queens, opp.Kings}
 	score := 0.0

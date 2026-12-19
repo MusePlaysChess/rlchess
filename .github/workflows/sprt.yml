@@ -4,13 +4,13 @@ on:
     inputs:
       mask_new:
         description: "Feature mask, new side"
-        default: "31"
+        default: "47"
       mask_prev:
         description: "Feature mask, previous side"
         default: "15"
       seed:
         description: "Base seed (shards offset by 100000 each)"
-        default: "205000"
+        default: "106000"
       games_per_shard:
         description: "Games per shard (multiple of 8)"
         default: "128"
@@ -31,9 +31,9 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     env:
-      MASK_NEW: ${{ github.event.inputs.mask_new || '31' }}
+      MASK_NEW: ${{ github.event.inputs.mask_new || '47' }}
       MASK_PREV: ${{ github.event.inputs.mask_prev || '15' }}
-      SEED: ${{ github.event.inputs.seed || '205000' }}
+      SEED: ${{ github.event.inputs.seed || '106000' }}
       GAMES: ${{ github.event.inputs.games_per_shard || '128' }}
       SHARDS: ${{ github.event.inputs.shards || '20' }}
     steps:
