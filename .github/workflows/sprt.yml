@@ -10,7 +10,7 @@ on:
         default: "15"
       seed:
         description: "Base seed (shards offset by 100000 each)"
-        default: "106000"
+        default: "206000"
       games_per_shard:
         description: "Games per shard (multiple of 8)"
         default: "128"
@@ -33,7 +33,7 @@ jobs:
     env:
       MASK_NEW: ${{ github.event.inputs.mask_new || '47' }}
       MASK_PREV: ${{ github.event.inputs.mask_prev || '15' }}
-      SEED: ${{ github.event.inputs.seed || '106000' }}
+      SEED: ${{ github.event.inputs.seed || '206000' }}
       GAMES: ${{ github.event.inputs.games_per_shard || '128' }}
       SHARDS: ${{ github.event.inputs.shards || '20' }}
     steps:
@@ -47,6 +47,7 @@ jobs:
       - name: Build and play shard
         if: matrix.shard < fromJSON(env.SHARDS)
         run: |
+          if [ -f sprt.conf ]; then set -a; . ./sprt.conf; set +a; fi
           go build -o rlchess .
           ./rlchess shard $MASK_NEW $MASK_PREV $((SEED + ${{ matrix.shard }} * 100000)) $GAMES | tee shard-${{ matrix.shard }}.log
       - uses: actions/upload-artifact@v4
