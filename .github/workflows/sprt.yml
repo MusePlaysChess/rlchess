@@ -2,13 +2,24 @@ name: SPRT shard test
 on:
   workflow_dispatch:
     inputs:
-      mask_new: {description: "Feature mask, new side", default: "31"}
-      mask_prev: {description: "Feature mask, previous side", default: "15"}
-      seed: {description: "Base seed (shards offset by 100000 each)", default: "205000"}
-      games_per_shard: {description: "Games per shard (multiple of 8)", default: "128"}
-      shards: {description: "Number of parallel shards (max 20 on Free)", default: "20"}
+      mask_new:
+        description: "Feature mask, new side"
+        default: "31"
+      mask_prev:
+        description: "Feature mask, previous side"
+        default: "15"
+      seed:
+        description: "Base seed (shards offset by 100000 each)"
+        default: "205000"
+      games_per_shard:
+        description: "Games per shard (multiple of 8)"
+        default: "128"
+      shards:
+        description: "Number of parallel shards (max 20 on Free)"
+        default: "20"
   push:
-    paths-ignore: ["**.md"]
+    paths-ignore:
+      - "**.md"
 concurrency:
   group: sprt-${{ github.ref }}
   cancel-in-progress: true
@@ -18,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     env:
       MASK_NEW: ${{ github.event.inputs.mask_new || '31' }}
       MASK_PREV: ${{ github.event.inputs.mask_prev || '15' }}
@@ -30,7 +41,9 @@ jobs:
         if: matrix.shard < fromJSON(env.SHARDS)
       - uses: actions/setup-go@v5
         if: matrix.shard < fromJSON(env.SHARDS)
-        with: {go-version: "1.25", cache: false}
+        with:
+          go-version: "1.25"
+          cache: false
       - name: Build and play shard
         if: matrix.shard < fromJSON(env.SHARDS)
         run: |
@@ -38,12 +51,15 @@ jobs:
           ./rlchess shard $MASK_NEW $MASK_PREV $((SEED + ${{ matrix.shard }} * 100000)) $GAMES | tee shard-${{ matrix.shard }}.log
       - uses: actions/upload-artifact@v4
         if: matrix.shard < fromJSON(env.SHARDS)
-        with: {name: shard-${{ matrix.shard }}, path: shard-${{ matrix.shard }}.log}
+        with:
+          name: shard-${{ matrix.shard }}
+          path: shard-${{ matrix.shard }}.log
   aggregate:
     needs: shard
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: {path: shards}
+        with:
+          path: shards
       - run: python3 scripts/aggregate.py shards
