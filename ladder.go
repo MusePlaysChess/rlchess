@@ -35,6 +35,8 @@ import (
 	"runtime"
 	"sync"
 	"time"
+
+	dt "github.com/tissatussa/dragontoothmg"
 )
 
 type Features struct {
@@ -159,14 +161,14 @@ func ladderCheck() {
 		panic(err)
 	}
 	fens := []string{
-		Startpos,
+		dt.Startpos,
 		"r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
 		"8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
 		"rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
 	}
 	// Current stack = bits 1+2+4+8+16+32+128 = 191 (no aspiration/RFP).
 	for _, fen := range fens {
-		board := ParseFen(fen)
+		board := dt.ParseFen(fen)
 		s1 := NewSearcher()
 		_, sc1 := rootSearch(s1, &board, base, 6, math.Inf(-1), math.Inf(1), 0)
 		explicit := base.clone()
@@ -182,7 +184,7 @@ func ladderCheck() {
 		fmt.Printf("%s legacy vs mask191 depth6 score %.2f/%.2f nodes %d/%d  %s\n",
 			status, sc1, sc2, s1.nodes, s2.nodes, fen)
 	}
-	board := ParseFen(fens[1])
+	board := dt.ParseFen(fens[1])
 	for step := 0; step <= 9; step++ {
 		mask := (1 << step) - 1
 		n := base.clone()
