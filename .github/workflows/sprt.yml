@@ -20,6 +20,7 @@ on:
   push:
     paths-ignore:
       - "**.md"
+      - "results/**"
 concurrency:
   group: sprt-${{ github.ref }}
   cancel-in-progress: true
@@ -58,9 +59,20 @@ jobs:
   aggregate:
     needs: shard
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: shards
-      - run: python3 scripts/aggregate.py shards
+      - name: Aggregate and commit result
+        run: |
+          mkdir -p results
+          python3 scripts/aggregate.py shards | tee results/latest.txt
+          cp results/latest.txt "results/run-${{ github.run_id }}.txt"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add results
+          git commit -m "SPRT result run ${{ github.run_id }}" || echo "nothing to commit"
+          git push
