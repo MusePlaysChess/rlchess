@@ -1,1 +1,1 @@
-games 5120 W2303 D706 L2111 score 51.9% elo +13.0 95%CI [+4.2,+21.9] LLR 2.59 (bounds -2.94..2.94) crashes 0
+games 5120 W2271 D731 L2118 score 51.5% elo +10.4 95%CI [+1.6,+19.2] LLR 1.95 (bounds -2.94..2.94) crashes 0
