@@ -1,0 +1,1 @@
+games 5120 W2201 D744 L2175 score 50.3% elo +1.8 95%CI [-7.0,+10.6] LLR -0.18 (bounds -2.94..2.94) crashes 0
