@@ -37,6 +37,9 @@ func rootSearch(s *Searcher, b *dt.Board, n *Net, depth int, alpha, beta float64
 			}
 		}
 		b.Undo()
+		if s.stopped {
+			break
+		}
 		if score > alpha {
 			alpha = score
 			best = m
@@ -52,11 +55,17 @@ func bestMoveAsp(b *dt.Board, n *Net, budget time.Duration) dt.Move {
 	s := NewSearcher()
 	f := n.feat()
 	s.useHistory, s.useKillers = f.History, f.Killers
+	if f.FixedTT {
+		s.enableFixedTT()
+	}
 	start := time.Now()
 	s.deadline = start.Add(budget).UnixNano()
 	var best dt.Move
 	prevScore := 0.0
 	for d := 1; d <= 30; d++ {
+		if d > 1 && time.Since(start) > budget/2 {
+			break
+		}
 		alpha, beta := math.Inf(-1), math.Inf(1)
 		window := 25.0
 		if n.Asp && d >= 4 {

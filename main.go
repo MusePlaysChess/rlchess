@@ -181,12 +181,25 @@ type ttEntry struct {
 	move  dt.Move
 }
 
+type ttFixedEntry struct {
+	key   uint64
+	score float64
+	depth int16
+	flag  int8
+	move  dt.Move
+	used  bool
+}
+
 type Searcher struct {
 	useHistory bool
 	useKillers bool
+	useFixedTT bool
 	limit      int64
 	deadline   int64 // unix nano, 0 = none
+	stopped    bool  // deadline exceeded; unwind immediately
 	tt         map[uint64]ttEntry
+	ttFixed    []ttFixedEntry
+	ttMask     uint64
 	killers    [128][2]dt.Move
 	history    [2][64][64]int
 	nodes      int64
@@ -194,6 +207,38 @@ type Searcher struct {
 
 func NewSearcher() *Searcher {
 	return &Searcher{tt: make(map[uint64]ttEntry, 1<<16), useHistory: true, useKillers: true}
+}
+
+// enableFixedTT switches to the fixed-size TT from dev/tt-eval:
+// 524288 entries (16 MiB Hash default), depth-preferred replacement.
+func (s *Searcher) enableFixedTT() {
+	s.useFixedTT = true
+	s.ttFixed = make([]ttFixedEntry, 524288)
+	s.ttMask = 524288 - 1
+}
+
+func (s *Searcher) ttProbe(key uint64) (ttEntry, bool) {
+	if s.useFixedTT {
+		e := s.ttFixed[key&s.ttMask]
+		if e.used && e.key == key {
+			return ttEntry{depth: int(e.depth), score: e.score, flag: int(e.flag), move: e.move}, true
+		}
+		return ttEntry{}, false
+	}
+	e, ok := s.tt[key]
+	return e, ok
+}
+
+func (s *Searcher) ttStore(key uint64, depth int, score float64, flag int, move dt.Move) {
+	if s.useFixedTT {
+		slot := &s.ttFixed[key&s.ttMask]
+		if slot.used && slot.key != key && int(slot.depth) > depth {
+			return
+		}
+		*slot = ttFixedEntry{key: key, score: score, depth: int16(depth), flag: int8(flag), move: move, used: true}
+		return
+	}
+	s.tt[key] = ttEntry{depth: depth, score: score, flag: flag, move: move}
 }
 
 func (s *Searcher) orderMoves(b *dt.Board, moves []dt.Move, ttMove dt.Move, ply int) {

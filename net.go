@@ -197,7 +197,10 @@ func bestMoveNet(b *dt.Board, n *Net, nodeLimit int, rng *rand.Rand) dt.Move {
 }
 
 func (s *Searcher) searchNet(b *dt.Board, n *Net, depth int, alpha, beta float64, ply int, allowNull bool) float64 {
-	if (s.limit > 0 && s.nodes >= s.limit) || (s.deadline > 0 && s.nodes&1023 == 0 && time.Now().UnixNano() > s.deadline) {
+	if s.stopped || (s.limit > 0 && s.nodes >= s.limit) || (s.deadline > 0 && s.nodes&1023 == 0 && time.Now().UnixNano() > s.deadline) {
+		if s.deadline > 0 && time.Now().UnixNano() > s.deadline {
+			s.stopped = true
+		}
 		v := n.evalNet(b)
 		if b.Wtomove {
 			return v
@@ -216,7 +219,7 @@ func (s *Searcher) searchNet(b *dt.Board, n *Net, depth int, alpha, beta float64
 	alphaOrig := alpha
 	var ttMove dt.Move
 	if feat.TT {
-		if e, ok := s.tt[b.Hash()]; ok {
+		if e, ok := s.ttProbe(b.Hash()); ok {
 			ttMove = e.move
 			if feat.TTCutoff && e.depth >= depth && ply > 0 {
 				if e.flag == 0 {
@@ -234,12 +237,19 @@ func (s *Searcher) searchNet(b *dt.Board, n *Net, depth int, alpha, beta float64
 			}
 		}
 	}
+	evalDone := false
+	evalVal := 0.0
 	evalSideNet := func() float64 {
-		v := n.evalNet(b)
-		if b.Wtomove {
-			return v
+		if !evalDone {
+			v := n.evalNet(b)
+			if b.Wtomove {
+				evalVal = v
+			} else {
+				evalVal = -v
+			}
+			evalDone = true
 		}
-		return -v
+		return evalVal
 	}
 	// Reverse futility pruning (ladder step 9, new).
 	if feat.RFP && !inCheck && depth <= 8 && beta < mateScore/2 {
@@ -296,6 +306,9 @@ func (s *Searcher) searchNet(b *dt.Board, n *Net, depth int, alpha, beta float64
 			}
 		}
 		b.Undo()
+		if s.stopped {
+			break
+		}
 		if score > best {
 			best = score
 			bestMove = m
@@ -322,15 +335,18 @@ func (s *Searcher) searchNet(b *dt.Board, n *Net, depth int, alpha, beta float64
 	} else if best >= beta {
 		flag = 1
 	}
-	if feat.TT {
-		s.tt[b.Hash()] = ttEntry{depth: depth, score: best, flag: flag, move: bestMove}
+	if feat.TT && !s.stopped {
+		s.ttStore(b.Hash(), depth, best, flag, bestMove)
 	}
 	return best
 }
 
 func (s *Searcher) qsearchNet(b *dt.Board, n *Net, alpha, beta float64, ply int) float64 {
 	s.nodes++
-	if s.deadline > 0 && s.nodes&1023 == 0 && time.Now().UnixNano() > s.deadline {
+	if s.stopped || (s.deadline > 0 && s.nodes&1023 == 0 && time.Now().UnixNano() > s.deadline) {
+		if s.deadline > 0 && time.Now().UnixNano() > s.deadline {
+			s.stopped = true
+		}
 		v := n.evalNet(b)
 		if b.Wtomove {
 			return v
@@ -361,6 +377,9 @@ func (s *Searcher) qsearchNet(b *dt.Board, n *Net, alpha, beta float64, ply int)
 		b.Make(m)
 		score := -s.qsearchNet(b, n, -beta, -alpha, ply+1)
 		b.Undo()
+		if s.stopped {
+			break
+		}
 		if score >= beta {
 			return beta
 		}

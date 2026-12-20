@@ -16,6 +16,7 @@ package main
 //   8 PVS (bit 512 = NoPVS; step tests cumulative vs cumulative+512)
 //   9 LMR
 //  10 RFP (new: static eval - 80*depth >= beta, depth<=8, not in check)
+//  bit 1024 = FixedTT (fixed-size TT vs map TT; TT nonreg test 2026-12-20)
 // Mask 0 = bare negamax (PVS null-window re-search kept, as in the
 // current main search) + capture/promotion qsearch + MVV-LVA ordering.
 // A failed feature is dropped by clearing its bit in later masks.
@@ -29,18 +30,23 @@ package main
 //     Resume after a restart by passing the last logged w d l batch.
 
 import (
+	"bufio"
 	"fmt"
 	"math"
 	"math/rand"
+	"os"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	dt "github.com/tissatussa/dragontoothmg"
 )
 
 type Features struct {
-	TT, TTCutoff, CheckExt, History, Killers, NMP, Aspiration, LMR, RFP, NoPVS bool
+	TT, TTCutoff, CheckExt, History, Killers, NMP, Aspiration, LMR, RFP, NoPVS, FixedTT bool
 }
 
 // legacyFeatures is the current live/scratch stack: everything except
@@ -62,7 +68,7 @@ func featuresFromMask(mask int) Features {
 	return Features{
 		TT: mask&1 != 0, TTCutoff: mask&2 != 0, CheckExt: mask&4 != 0,
 		History: mask&8 != 0, Killers: mask&16 != 0, NMP: mask&32 != 0,
-		Aspiration: mask&64 != 0, LMR: mask&128 != 0, RFP: mask&256 != 0, NoPVS: mask&512 != 0,
+		Aspiration: mask&64 != 0, LMR: mask&128 != 0, RFP: mask&256 != 0, NoPVS: mask&512 != 0, FixedTT: mask&1024 != 0,
 	}
 }
 
@@ -92,32 +98,154 @@ func sprtLadder(maskNew, maskPrev int, seed int64, w, d, l, batch int) {
 		return n
 	}
 	newNet, prevNet := mk(maskNew), mk(maskPrev)
-	fmt.Printf("ladder SPRT [0,5] alpha=beta=0.05 LLR bounds (-2.94,2.94) 8s+0.08s maskNew=%d maskPrev=%d seed=%d resume W%d D%d L%d batch %d\n",
-		maskNew, maskPrev, seed, w, d, l, batch)
+	// Per-game checkpointing (2026-12-20, user request): meta box VM
+	// restarts kill the process mid-batch and used to lose up to 7
+	// finished games. With CHECKPOINT=<file> set, every finished game
+	// is appended and fsynced immediately, tagged by its global game
+	// index (openings are seeded by pair index, so identity is stable),
+	// and a resume skips indices already recorded. Worst-case loss is
+	// only the games in flight when killed. When a checkpoint file
+	// with games exists it is authoritative for W/D/L and position;
+	// the CLI w/d/l/batch args are then ignored.
+	done := map[int]float64{}
+	var ckpt *os.File
+	if path := os.Getenv("CHECKPOINT"); path != "" {
+		// Single instance: duplicate watchdog resumes must not run two
+		// copies over the same checkpoint (seen in step 11's log).
+		// The flock dies with the process, so a VM kill frees it.
+		lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o644)
+		if err != nil {
+			panic(err)
+		}
+		defer lock.Close()
+		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			fmt.Println("another ladder instance holds the checkpoint lock, exiting")
+			return
+		}
+		// Header pins the file to one test: reusing a checkpoint path
+		// for a different mask/seed must refuse, not silently import
+		// the previous test's games.
+		header := fmt.Sprintf("checkpoint maskNew=%d maskPrev=%d seed=%d", maskNew, maskPrev, seed)
+		sawHeader := false
+		if f, err := os.Open(path); err == nil {
+			sc := bufio.NewScanner(f)
+			for sc.Scan() {
+				line := sc.Text()
+				if strings.HasPrefix(line, "checkpoint ") {
+					if line != header {
+						f.Close()
+						panic(fmt.Sprintf("checkpoint %s is for %q, not %q; use a fresh file per test", path, line, header))
+					}
+					sawHeader = true
+					continue
+				}
+				// Trailing "ok" token: a line torn by a kill mid-write
+				// is rejected instead of parsing as a wrong score.
+				parts := strings.Fields(line)
+				if len(parts) == 4 && parts[0] == "game" && parts[3] == "ok" &&
+					(parts[2] == "1" || parts[2] == "0.5" || parts[2] == "0") {
+					idx, e1 := strconv.Atoi(parts[1])
+					score, e2 := strconv.ParseFloat(parts[2], 64)
+					if e1 == nil && e2 == nil && idx >= 0 {
+						done[idx] = score
+					}
+				}
+			}
+			f.Close()
+		}
+		ckpt, err = os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			panic(err)
+		}
+		defer ckpt.Close()
+		if !sawHeader {
+			if len(done) > 0 {
+				panic(fmt.Sprintf("checkpoint %s has games but no header; refusing to guess which test they belong to", path))
+			}
+			fmt.Fprintln(ckpt, header)
+			ckpt.Sync()
+		}
+		if len(done) > 0 {
+			w, d, l = 0, 0, 0
+			for _, s := range done {
+				switch s {
+				case 1:
+					w++
+				case 0.5:
+					d++
+				default:
+					l++
+				}
+			}
+			// Resume at the first incomplete batch, so a gap anywhere
+			// is replayed rather than skipped forever.
+			batch = 0
+			for {
+				complete := true
+				for g := 0; g < 8; g++ {
+					if _, ok := done[batch*8+g]; !ok {
+						complete = false
+						break
+					}
+				}
+				if !complete {
+					break
+				}
+				batch++
+			}
+		}
+	}
+	var ckptMu sync.Mutex
+	record := func(idx int, score float64) {
+		if ckpt == nil {
+			return
+		}
+		ckptMu.Lock()
+		if _, err := fmt.Fprintf(ckpt, "game %d %v ok\n", idx, score); err != nil {
+			fmt.Fprintln(os.Stderr, "checkpoint write failed:", err)
+		} else if err := ckpt.Sync(); err != nil {
+			fmt.Fprintln(os.Stderr, "checkpoint sync failed:", err)
+		}
+		ckptMu.Unlock()
+	}
+	fmt.Printf("ladder SPRT [0,5] alpha=beta=0.05 LLR bounds (-2.94,2.94) 8s+0.08s maskNew=%d maskPrev=%d seed=%d resume W%d D%d L%d batch %d checkpointed %d\n",
+		maskNew, maskPrev, seed, w, d, l, batch, len(done))
 	start := time.Now()
 	for ; ; batch++ {
 		const games = 8
-		results := make(chan float64, games)
+		type result struct {
+			idx   int
+			score float64
+		}
+		results := make(chan result, games)
 		var wg sync.WaitGroup
 		for g := 0; g < games; g++ {
+			idx := batch*games + g
+			if _, ok := done[idx]; ok {
+				continue
+			}
 			wg.Add(1)
-			go func(g int) {
+			go func(g, idx int) {
 				defer wg.Done()
 				defer func() {
 					if r := recover(); r != nil {
 						statCrashes.Add(1)
 						fmt.Println("CRASH recovered:", r)
-						results <- 0.5
+						record(idx, 0.5)
+						results <- result{idx, 0.5}
 					}
 				}()
-				rng := rand.New(rand.NewSource(seed + int64((batch*games+g)/2)))
-				results <- playTimedGameAsp(newNet, prevNet, g%2 == 0, rng)
-			}(g)
+				rng := rand.New(rand.NewSource(seed + int64(idx/2)))
+				score := playTimedGameAsp(newNet, prevNet, g%2 == 0, rng)
+				record(idx, score)
+				results <- result{idx, score}
+			}(g, idx)
 		}
 		wg.Wait()
 		close(results)
-		for s := range results {
-			switch s {
+		for r := range results {
+			done[r.idx] = r.score
+			switch r.score {
 			case 1:
 				w++
 			case 0.5:
