@@ -332,18 +332,34 @@ func ladderCheck() {
 // SHARD W D L crashes. Seeds derive from seed+pair index, so shards
 // with disjoint seed ranges never repeat openings.
 func shardGames(maskNew, maskPrev int, seed int64, games int) {
-	base, err := loadNet("td-next-lr0.06.json")
-	if err != nil {
-		panic(err)
+	// Net-vs-net mode (Arm A SPRT 2026-12-21): if candidate.json and
+	// baseline-net.json exist, new side uses candidate, prev side uses
+	// baseline, both symmetrised. Otherwise single-net mask test.
+	load := func(path string) *Net {
+		n, err := loadNet(path)
+		if err != nil {
+			panic(err)
+		}
+		return n
 	}
-	mk := func(mask int) *Net {
+	var baseNew, basePrev *Net
+	if _, err := os.Stat("candidate.json"); err == nil {
+		baseNew = load("candidate.json")
+		basePrev = load("baseline-net.json")
+		baseNew.Sym = true
+		basePrev.Sym = true
+	} else {
+		baseNew = load("td-next-lr0.06.json")
+		basePrev = baseNew
+	}
+	mk := func(base *Net, mask int) *Net {
 		n := base.clone()
 		f := featuresFromMask(mask)
 		n.Feat = &f
 		n.Asp = f.Aspiration
 		return n
 	}
-	newNet, prevNet := mk(maskNew), mk(maskPrev)
+	newNet, prevNet := mk(baseNew, maskNew), mk(basePrev, maskPrev)
 	w, d, l := 0, 0, 0
 	workers := runtime.NumCPU()
 	for batch := 0; batch*workers < games; batch++ {
