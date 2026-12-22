@@ -149,7 +149,7 @@ func sprtAsp() {
 					}
 				}()
 				rng := rand.New(rand.NewSource(seed + int64((batch*games+g)/2)))
-				results <- playTimedGameAsp(asp, plain, g%2 == 0, rng)
+				results <- playTimedGameAsp(asp, plain, g%2 == 0, rng, "")
 			}(g)
 		}
 		wg.Wait()
@@ -188,8 +188,14 @@ func sprtAsp() {
 }
 
 // playTimedGameAsp is playTimedGame with the aspiration-aware root.
-func playTimedGameAsp(a, b *Net, aWhite bool, rng *rand.Rand) float64 {
-	board := dt.ParseFen(dt.Startpos)
+// Non-empty fen starts from that position (UHO book) with no random
+// opening plies; empty fen keeps the legacy 6 random plies.
+func playTimedGameAsp(a, b *Net, aWhite bool, rng *rand.Rand, fen string) float64 {
+	startFen := dt.Startpos
+	if fen != "" {
+		startFen = fen
+	}
+	board := dt.ParseFen(startFen)
 	clock := [2]float64{8, 8}
 	for ply := 0; ply < 400; ply++ {
 		moves := board.GenerateLegalMoves()
@@ -210,7 +216,7 @@ func playTimedGameAsp(a, b *Net, aWhite bool, rng *rand.Rand) float64 {
 			side = 0
 		}
 		var m dt.Move
-		if ply < 6 {
+		if fen == "" && ply < 6 {
 			m = moves[rng.Intn(len(moves))]
 		} else {
 			net := b

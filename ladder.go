@@ -31,6 +31,7 @@ package main
 
 import (
 	"bufio"
+	_ "embed"
 	"fmt"
 	"math"
 	"math/rand"
@@ -44,6 +45,27 @@ import (
 
 	dt "github.com/tissatussa/dragontoothmg"
 )
+
+// UHO openings (user decision 2026-12-22: UHO from now, more
+// consistent/accurate than random plies). uho.epd is a stride-161
+// subset (16,349 positions) of UHO_Lichess_4852_v1.epd, embedded so
+// github shards need no book download. Paired: both games of a pair
+// share the position, colours swapped by caller parity.
+var uhoLines []string
+
+//go:embed uho.epd
+var uhoEPD string
+
+func init() {
+	uhoLines = strings.Split(strings.TrimSpace(uhoEPD), "\n")
+}
+
+func uhoFen(pairSeed int64) string {
+	// SplitMix-style hash so consecutive pair seeds scatter.
+	x := uint64(pairSeed) * 0x9E3779B97F4A7C15
+	x ^= x >> 29
+	return strings.TrimSpace(uhoLines[x%uint64(len(uhoLines))])
+}
 
 type Features struct {
 	TT, TTCutoff, CheckExt, History, Killers, NMP, Aspiration, LMR, RFP, NoPVS, FixedTT bool
@@ -236,7 +258,7 @@ func sprtLadder(maskNew, maskPrev int, seed int64, w, d, l, batch int) {
 					}
 				}()
 				rng := rand.New(rand.NewSource(seed + int64(idx/2)))
-				score := playTimedGameAsp(newNet, prevNet, g%2 == 0, rng)
+				score := playTimedGameAsp(newNet, prevNet, g%2 == 0, rng, uhoFen(seed+int64(idx/2)))
 				record(idx, score)
 				results <- result{idx, score}
 			}(g, idx)
@@ -376,7 +398,7 @@ func shardGames(maskNew, maskPrev int, seed int64, games int) {
 					}
 				}()
 				rng := rand.New(rand.NewSource(seed + int64((batch*workers+g)/2)))
-				results <- playTimedGameAsp(newNet, prevNet, g%2 == 0, rng)
+				results <- playTimedGameAsp(newNet, prevNet, g%2 == 0, rng, uhoFen(seed+int64((batch*workers+g)/2)))
 			}(g)
 		}
 		wg.Wait()
