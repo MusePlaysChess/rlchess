@@ -1,0 +1,1 @@
+games 5120 W2280 D988 L1852 score 54.2% elo +29.1 95%CI [+20.6,+37.7] LLR 6.98 (bounds -2.94..2.94) crashes 0
